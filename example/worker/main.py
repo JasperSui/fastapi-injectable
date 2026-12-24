@@ -48,8 +48,10 @@ async def get_mayor() -> Mayor:
 
 def get_capital(mayor: Annotated[Mayor, Depends(get_mayor)]) -> Generator[Capital, None, None]:
     capital = Capital(mayor)
-    yield capital
-    capital.cleanup()  # This will be called only when `cleanup_all_exit_stacks` or `cleanup_exit_stack_of_func(get_country)` is called.  # noqa: E501
+    try:
+        yield capital
+    finally:
+        capital.cleanup()
 
 
 def get_country(capital: Annotated[Capital, Depends(get_capital)]) -> Country:
@@ -74,18 +76,22 @@ class CountryWorker:
         for id_, message in enumerate(messages, 1):
             # For each message, reinitialize the injected object as a consumer.
             print(f"[CountryWorker] Processing message {id_} of {len(messages)}")
-            self._init_as_consumer()
-            assert self.country is not None
-            assert self.country.capital is not None
-            assert self.country.capital._is_cleaned_up is False
-            assert self.country.capital.mayor is not None
-            assert self.country.capital.mayor._is_cleaned_up is False
+            try:
+                self._init_as_consumer()
+                assert self.country is not None
+                assert self.country.capital is not None
+                assert self.country.capital._is_cleaned_up is False
+                assert self.country.capital.mayor is not None
+                assert self.country.capital.mayor._is_cleaned_up is False
 
-            # Do something with the injected object.
-            print(f"[CountryWorker] Message: {message}")
-            self.do_something(message)
+                # Do something with the injected object.
+                print(f"[CountryWorker] Message: {message}")
+                self.do_something(message)
+            except BaseException as exc:
+                # Let generator dependencies see the failure, for example to roll back.
+                self._post_message_cleanup(exc)
+                raise
 
-            # Do the cleanup after each message to make sure all generators are closed.
             print("[CountryWorker] post message cleanup called")
             self._post_message_cleanup()
             assert self.country is not None
@@ -94,13 +100,13 @@ class CountryWorker:
 
             print("-" * 30)
 
-    def _post_message_cleanup(self) -> None:
-        # Clear the async exit stack of the injected object to run the rest of code of the generators in stack.
-        run_coroutine_sync(cleanup_exit_stack_of_func(get_country))
-
-        # Clear the dependency cache to free up memory or reset state in scenarios where dependencies
-        # might have changed dynamically.
-        run_coroutine_sync(clear_dependency_cache())
+    def _post_message_cleanup(self, exc: BaseException | None = None) -> None:
+        try:
+            # A failed commit must stop the worker. Keep any original message error.
+            run_coroutine_sync(cleanup_exit_stack_of_func(get_country, exc=exc, raise_exception=exc is None))
+        finally:
+            # The next message must not reuse dependencies from this one.
+            run_coroutine_sync(clear_dependency_cache())
 
         # If you have multiple injected objects, you can use `cleanup_all_exit_stacks` to clean up all of them at once.
         # run_coroutine_sync(cleanup_all_exit_stacks())  # noqa: ERA001
