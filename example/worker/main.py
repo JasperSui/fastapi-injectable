@@ -102,7 +102,8 @@ class CountryWorker:
 
     def _post_message_cleanup(self, exc: BaseException | None = None) -> None:
         try:
-            run_coroutine_sync(cleanup_exit_stack_of_func(get_country, exc=exc))
+            # A failed commit must stop the worker. Keep any original message error.
+            run_coroutine_sync(cleanup_exit_stack_of_func(get_country, exc=exc, raise_exception=exc is None))
         finally:
             # The next message must not reuse dependencies from this one.
             run_coroutine_sync(clear_dependency_cache())
