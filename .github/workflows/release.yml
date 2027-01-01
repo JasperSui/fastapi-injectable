@@ -149,7 +149,7 @@ jobs:
           verbose: true
 
       - name: Publish the release notes
-        uses: release-drafter/release-drafter@978bb0b30c5ee8cdd332ced253758157150d43f0 # v7.10.0
+        uses: release-drafter/release-drafter@a8c0645c9a394340fc4c35b945a4c5d227fd82da # v8.1.0
         if: steps.version-check.outputs.changed == 'true' && steps.create-tag.outputs.new_tag != ''
         with:
           publish: ${{ steps.create-tag.outputs.new_tag != '' }}
